@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SKY-LINE Ground Control</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="glass-panel">
+            <div class="logo">
+                <i class="fa-solid fa-jet-fighter-up"></i>
+                <span>SKY-LINE <span class="accent">GCS</span></span>
+            </div>
+            <div class="status-bar">
+                <div class="status-item"><i class="fa-solid fa-satellite-dish"></i> <span id="link-status" class="good">LINK UP (92%)</span></div>
+                <div class="status-item"><i class="fa-solid fa-battery-three-quarters"></i> <span id="batt-status">84% / 15.2V</span></div>
+                <div class="status-item"><i class="fa-solid fa-location-crosshairs"></i> <span id="gps-status" class="good">3D FIX (14 SAT)</span></div>
+                <div class="status-item mode-indicator" id="flight-mode">CRUISE</div>
+            </div>
+            <div class="time-display" id="sys-time">00:00:00 UTC</div>
+        </header>
+
+        <main class="dashboard-grid">
+            <!-- Left Column: Video & Telemetry -->
+            <div class="col-left">
+                <!-- Primary FPV Feed -->
+                <div class="glass-panel video-container">
+                    <div class="panel-header">
+                        <h2><i class="fa-solid fa-camera"></i> FPV / YOLO PERCEPTION</h2>
+                        <div style="display:flex; gap: 10px; align-items: center;">
+                            <label for="file-input" id="upload-btn" class="action-btn" style="cursor: pointer;"><i class="fa-solid fa-upload"></i> ANALYZE IMAGE</label>
+                            <input type="file" id="file-input" style="opacity:0; width:0; height:0; position:absolute;" accept="image/*">
+                            <span class="learning-badge" id="model-status"><i class="fa-solid fa-brain"></i> LOADING MODEL...</span>
+                            <span class="fps-counter" id="fps-counter">FPS: 30</span>
+                        </div>
+                    </div>
+                    <div class="video-feed" id="video-feed">
+                        <!-- Drone aerial image as actual img element for reliable rendering -->
+                        <img src="drone_aerial.png" id="bg-image" class="bg-image" alt="Drone FPV">
+                        
+                        <!-- Scan line overlay for analysis -->
+                        <div class="scan-line" id="scan-line"></div>
+                        
+                        <!-- HUD Overlay -->
+                        <div class="hud-overlay">
+                            <div class="crosshair"></div>
+                            <div class="pitch-ladder">
+                                <div class="ladder-line"><span>+10</span></div>
+                                <div class="ladder-line center"></div>
+                                <div class="ladder-line"><span>-10</span></div>
+                            </div>
+                        </div>
+                        
+                        <!-- Simulated bounding box for flight sim -->
+                        <div class="bounding-box" id="sim-bbox">
+                            <span class="label">power_line 92%</span>
+                        </div>
+                        
+                        <!-- Container for TF.js detected bounding boxes -->
+                        <div id="static-bboxes"></div>
+                    </div>
+                </div>
+
+                <!-- Telemetry Charts -->
+                <div class="glass-panel telemetry-container">
+                    <div class="panel-header">
+                        <h2><i class="fa-solid fa-chart-line"></i> FLIGHT DYNAMICS</h2>
+                    </div>
+                    <div class="charts-grid">
+                        <div class="chart-wrapper">
+                            <canvas id="altChart"></canvas>
+                        </div>
+                        <div class="chart-wrapper">
+                            <canvas id="speedChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column: Mission & Threats -->
+            <div class="col-right">
+                <!-- Navigation / Map -->
+                <div class="glass-panel map-container">
+                    <div class="panel-header">
+                        <h2><i class="fa-solid fa-map-location-dot"></i> NAVIGATION</h2>
+                    </div>
+                    <div class="map-sim">
+                        <div class="map-bg"></div>
+                        <div class="waypoint" style="bottom: 20%; left: 20%;"><span>A</span></div>
+                        <div class="waypoint current" style="bottom: 50%; left: 50%;"><span>WP2</span></div>
+                        <div class="waypoint" style="top: 20%; right: 20%;"><span>B</span></div>
+                        <div class="drone-marker" id="drone-marker">
+                            <i class="fa-solid fa-location-arrow"></i>
+                        </div>
+                        <svg class="path-svg">
+                            <line x1="20%" y1="80%" x2="50%" y2="50%" class="path-line visited" />
+                            <line x1="50%" y1="50%" x2="80%" y2="20%" class="path-line upcoming" />
+                        </svg>
+                    </div>
+                    <div class="nav-stats">
+                        <div class="stat"><span class="label">DIST TO WP:</span> <span class="val" id="dist-wp">42m</span></div>
+                        <div class="stat"><span class="label">ALT:</span> <span class="val" id="alt-val">25.1m</span></div>
+                        <div class="stat"><span class="label">SPEED:</span> <span class="val" id="speed-val">5.2m/s</span></div>
+                        <div class="stat"><span class="label">HDG:</span> <span class="val" id="hdg-val">042°</span></div>
+                    </div>
+                </div>
+
+                <!-- Threat Assessor -->
+                <div class="glass-panel threat-container">
+                    <div class="panel-header">
+                        <h2><i class="fa-solid fa-shield-halved"></i> THREAT ASSESSOR</h2>
+                    </div>
+                    <div class="threat-list" id="threat-list"></div>
+                </div>
+
+                <!-- System Logs -->
+                <div class="glass-panel logs-container">
+                    <div class="panel-header">
+                        <h2><i class="fa-solid fa-terminal"></i> SYSTEM LOGS</h2>
+                    </div>
+                    <div class="terminal" id="terminal"></div>
+                </div>
+            </div>
+        </main>
+    </div>
+    <script src="app.js"></script>
+</body>
+</html>

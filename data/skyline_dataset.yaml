@@ -1,0 +1,16 @@
+# SKY-LINE — YOLO Training Dataset Config
+# Used by: yolo train data=data/skyline_dataset.yaml
+
+path: data/merged
+train: images/train
+val: images/val
+
+# 6 classes for aerial obstacle detection + landing
+nc: 6
+names:
+  0: bird
+  1: building
+  2: power_line
+  3: bus
+  4: human
+  5: landing_site

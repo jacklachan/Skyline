@@ -1,0 +1,136 @@
+# ============================================================================
+# SKY-LINE — Mission Configuration
+# All tunable parameters for the autonomous medical delivery drone.
+# ============================================================================
+
+# --- Mission Parameters ---
+mission:
+  # Source and destination GPS coordinates (lat, lon)
+  point_a:
+    lat: 12.9716      # Example: Bengaluru
+    lon: 77.5946
+  point_b:
+    lat: 12.9800
+    lon: 77.6000
+
+  cruise_altitude_m: 25.0          # AGL cruise altitude in metres
+  waypoint_spacing_m: 100.0        # Distance between auto-generated intermediate waypoints
+  waypoint_reach_radius_m: 3.0     # "Arrived" radius around each waypoint
+  landing_proximity_m: 15.0        # Switch to LANDING_SEARCH when within this distance of B
+  takeoff_complete_alt_m: 20.0     # Altitude that marks takeoff as complete
+  max_mission_time_s: 600          # Hard mission timeout (10 min)
+
+# --- MAVLink / Flight Controller ---
+mavlink:
+  serial_port: "/dev/ttyTHS1"      # Jetson Nano UART to SpeedyBee F405
+  baud_rate: 921600
+  source_system: 1
+  source_component: 191            # MAV_COMP_ID_ONBOARD_COMPUTER
+  heartbeat_interval_s: 1.0
+  command_rate_hz: 10              # Velocity command send rate
+  waypoint_rate_hz: 2              # Waypoint command send rate
+  ack_timeout_s: 3.0
+  ack_retries: 3
+
+# --- YOLO / Perception ---
+perception:
+  model_path: "models/yolov8n_skyline.engine"   # TensorRT engine on Jetson
+  model_fallback_path: "models/yolov8n_skyline.pt"  # PyTorch fallback for dev
+  confidence_threshold: 0.40
+  input_size: [416, 416]           # Width × Height for inference
+  device: 0                        # CUDA device index
+  camera_source: 0                 # OpenCV VideoCapture index or GStreamer pipeline
+  camera_gstreamer: >
+    nvarguscamerasrc !
+    video/x-raw(memory:NVMM), width=1280, height=720, format=NV12, framerate=30/1 !
+    nvvidconv flip-method=0 !
+    video/x-raw, width=640, height=480, format=BGRx !
+    videoconvert !
+    video/x-raw, format=BGR !
+    appsink drop=1
+  use_tracker: true                # Enable built-in YOLO tracker for persistence
+  tracker_type: "bytetrack"        # "bytetrack" or "botsort"
+
+# --- Detection Classes ---
+classes:
+  names:
+    0: "bird"
+    1: "building"
+    2: "power_line"
+    3: "bus"
+    4: "human"
+    5: "landing_site"
+
+# --- Threat Scoring ---
+threat:
+  # Class weights  (higher = more dangerous)
+  class_weights:
+    bird: 0.40
+    building: 0.95
+    power_line: 1.00
+    bus: 0.70
+    human: 0.80
+    landing_site: 0.0              # Not an obstacle — handled separately
+
+  # Persistence tracking
+  persistence_frames: 5            # Frames an object must persist before hard avoidance
+  persistence_decay_frames: 3      # Frames absent before track is dropped
+  bird_persistence_decay_frames: 1 # Birds get faster decay (they move away)
+
+  # Thresholds
+  avoidance_threshold: 0.35        # Sector threat score that triggers avoidance
+  soft_threshold: 0.20             # Threshold for speed reduction only (no course change)
+
+  # Center proximity weight
+  center_weight_max: 1.0           # Weight when bbox is at image center
+  center_weight_min: 0.2           # Weight when bbox is at image edge
+
+  # Box growth rate (secondary urgency signal)
+  growth_rate_window: 5            # Frames to compute ΔA/Δt
+
+# --- Sector-Based Avoidance ---
+avoidance:
+  # Image sector grid (3 columns × 2 rows)
+  sectors:
+    columns: 3                     # LEFT, CENTER, RIGHT
+    rows: 2                        # UPPER, LOWER
+
+  # Speed control
+  nominal_speed_mps: 5.0           # m/s cruise speed
+  avoid_speed_factor: 0.4          # Multiply nominal speed during avoidance
+  lateral_avoid_speed_mps: 2.0     # Body-frame lateral velocity for sidestep
+  climb_rate_mps: 1.5              # Vertical climb rate when going UP to avoid
+
+  # Rejoin criteria
+  rejoin_clear_frames: 8           # Center must be clear this many consecutive frames
+  hold_timeout_s: 10.0             # If holding (no safe sector) longer than this → FAILSAFE
+
+# --- Landing ---
+landing:
+  alignment_threshold_px: 30       # Max pixel offset from center to consider "aligned"
+  descent_step_m: 1.0              # Altitude drop per alignment cycle
+  descent_speed_mps: 0.5           # Vertical descent rate
+  search_timeout_s: 60.0           # How long to loiter looking for landing pad
+  search_loiter_radius_m: 5.0      # Loiter radius during landing search
+
+# --- Safety / Failsafe ---
+safety:
+  low_battery_percent: 20          # Trigger RTL below this
+  critical_battery_percent: 10     # Force immediate LAND below this
+  gps_fix_minimum: 3               # 3D fix required (3 = 3D, 2 = 2D, 0/1 = no fix)
+  mavlink_timeout_s: 3.0           # Heartbeat loss timeout
+  rc_override_channel: 5           # RC channel used for manual override flag
+  rc_override_pwm_threshold: 1700  # PWM value above which override is active
+  max_altitude_m: 50.0             # Hard ceiling
+  geofence_radius_m: 2000.0        # Max distance from home before RTL
+
+# --- Logging ---
+logging:
+  log_dir: "logs/"
+  log_level: "INFO"                # DEBUG, INFO, WARNING, ERROR
+  log_detections: true
+  log_commands: true
+  log_gps: true
+  log_state_transitions: true
+  save_detection_frames: false     # Save annotated frames (disk intensive)
+  frame_save_interval: 30          # Save every Nth frame if enabled
